@@ -1,0 +1,237 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id          String     @id @default(cuid())
+  email       String     @unique
+  phoneNumber String?    @unique
+  password    String
+  firstName   String
+  lastName    String
+  role        UserRole   @default(SCHOOL_ADMIN)
+  status      UserStatus @default(ACTIVE)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  // Relations
+  refreshTokens RefreshToken[]
+  schoolAdmins  SchoolAdmin[]
+  schools       School[] // a user (owner) can have multiple schools
+  ownerInfo     OwnerInfo?
+
+  @@map("users")
+}
+
+model OwnerInfo {
+  id            String   @id @default(cuid())
+  user          User     @relation(fields: [userId], references: [id])
+  userId        String   @unique
+  bvn           String
+  documentUrl   String?
+  bankName      String?
+  accountNumber String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@map("owner_info")
+}
+
+model School {
+  id                 String  @id @default(cuid())
+  name               String
+  email              String  @unique
+  phoneNumber        String
+  registrationNumber String?
+  streetAddress      String
+  city               String
+  state              String
+  localGovernment    String?
+  postalCode         String?
+
+  currentSession String
+  currentTerm    SchoolTerm
+
+  status           SchoolStatus @default(PENDING_VERIFICATION)
+  verificationCode String?
+  verifiedAt       DateTime?
+
+    // OWNER — OPTIONAL during onboarding
+  ownerId String?
+  owner   User?   @relation(fields: [ownerId], references: [id])
+
+  schoolAdmins SchoolAdmin[]
+  classes      SchoolClass[]
+  students     Student[]
+  paymentStructures PaymentStructure[]
+  invoices     Invoice[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model SchoolClass {
+  id        String   @id @default(cuid())
+  name      String
+  level     String?
+  schoolId  String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  school            School             @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  students          Student[]
+  paymentStructures PaymentStructure[]
+  invoices          Invoice[]
+
+  @@unique([schoolId, name])
+  @@map("school_classes")
+}
+
+model Student {
+  id             String   @id @default(cuid())
+  studentNumber  String
+  firstName      String
+  lastName       String
+  schoolId       String
+  classId        String
+  status         StudentStatus @default(ACTIVE)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  school   School     @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  class    SchoolClass @relation(fields: [classId], references: [id], onDelete: Restrict)
+  invoices Invoice[]
+
+  @@unique([schoolId, studentNumber])
+  @@index([schoolId])
+  @@index([classId])
+  @@map("students")
+}
+
+model PaymentStructure {
+  id          String   @id @default(cuid())
+  schoolId    String
+  classId     String
+  name        String
+  description String?
+  amount      Decimal  @db.Decimal(15, 2)
+  frequency   String?
+  category    String?
+  mandatory   Boolean  @default(true)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  school School     @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  class  SchoolClass @relation(fields: [classId], references: [id], onDelete: Cascade)
+
+  @@index([schoolId])
+  @@index([classId])
+  @@map("payment_structures")
+}
+
+model Invoice {
+  id             String   @id @default(cuid())
+  invoiceNumber  String   @unique
+  schoolId       String
+  studentId      String
+  classId        String
+  status         InvoiceStatus @default(PENDING)
+  issueDate      DateTime @default(now())
+  dueDate        DateTime
+  description    String?
+  notes          String?
+  paymentTerms   String?
+  subtotal       Decimal  @db.Decimal(15, 2)
+  taxAmount      Decimal  @default(0) @db.Decimal(15, 2)
+  totalAmount    Decimal  @db.Decimal(15, 2)
+  items          Json
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  school   School      @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  student  Student     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  class    SchoolClass @relation(fields: [classId], references: [id], onDelete: Restrict)
+
+  @@index([schoolId])
+  @@index([studentId])
+  @@index([classId])
+  @@index([status])
+  @@map("invoices")
+}
+
+model SchoolAdmin {
+  id          String   @id @default(cuid())
+  userId      String
+  schoolId    String
+  position    String   @default("Administrator")
+  permissions Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, schoolId]) // ✅ THIS is the correct constraint
+  @@map("school_admins")
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  expiresAt DateTime
+  isRevoked Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+enum UserRole {
+  SCHOOL_ADMIN
+  PARENT
+  SUPER_ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+  PENDING_VERIFICATION
+}
+
+enum SchoolStatus {
+  ACTIVE
+  INACTIVE
+  INCOMPLETE
+  PENDING_VERIFICATION
+  SUSPENDED
+  REJECTED
+}
+
+enum SchoolTerm {
+  FIRST
+  SECOND
+  THIRD
+}
+
+enum StudentStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum InvoiceStatus {
+  DRAFT
+  PENDING
+  PAID
+  OVERDUE
+  CANCELLED
+}
