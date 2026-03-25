@@ -3,7 +3,13 @@ import { prisma } from "../prisma";
 export const getUserSchool = async (userId: string) => {
   const adminLink = await prisma.schoolAdmin.findFirst({
     where: { userId },
-    include: { school: true },
+    include: {
+      school: {
+        include: {
+          setup: true,
+        },
+      },
+    },
     orderBy: { createdAt: "asc" },
   });
 
@@ -13,6 +19,9 @@ export const getUserSchool = async (userId: string) => {
 
   const ownedSchool = await prisma.school.findFirst({
     where: { ownerId: userId },
+    include: {
+      setup: true,
+    },
     orderBy: { createdAt: "asc" },
   });
 

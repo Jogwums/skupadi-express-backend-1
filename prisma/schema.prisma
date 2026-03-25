@@ -1,3 +1,6 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
 generator client {
   provider = "prisma-client-js"
 }
@@ -7,198 +10,583 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// User model for authentication - represents school staff, parents, and platform admins
 model User {
-  id          String     @id @default(cuid())
-  email       String     @unique
-  phoneNumber String?    @unique
+  id          String   @id @default(cuid())
+  email       String   @unique
+  phoneNumber String?  @unique
   password    String
   firstName   String
   lastName    String
-  role        UserRole   @default(SCHOOL_ADMIN)
+  role        UserRole
   status      UserStatus @default(ACTIVE)
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
-
+  
+  // Profile information
+  profilePictureUrl String?
+  lastLoginAt       DateTime?
+  emailVerifiedAt   DateTime?
+  phoneVerifiedAt   DateTime?
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
   // Relations
-  refreshTokens RefreshToken[]
-  schoolAdmins  SchoolAdmin[]
-  schools       School[] // a user (owner) can have multiple schools
-  ownerInfo     OwnerInfo?
+  schoolStaffMemberships SchoolStaff[]
+  parent           Parent?
+  refreshTokens    RefreshToken[]
+  notifications    Notification[]
+  activityLogs     ActivityLog[]
 
   @@map("users")
+  @@index([email])
+  @@index([role])
+  @@index([status])
 }
 
-model OwnerInfo {
-  id            String   @id @default(cuid())
-  user          User     @relation(fields: [userId], references: [id])
-  userId        String   @unique
-  bvn           String
-  documentUrl   String?
-  bankName      String?
-  accountNumber String?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
-
-  @@map("owner_info")
-}
-
+// School model - represents registered schools
 model School {
-  id                 String  @id @default(cuid())
-  name               String
-  email              String  @unique
-  phoneNumber        String
-  registrationNumber String?
-  streetAddress      String
-  city               String
-  state              String
-  localGovernment    String?
-  postalCode         String?
-
-  currentSession String
-  currentTerm    SchoolTerm
-
-  status           SchoolStatus @default(PENDING_VERIFICATION)
-  verificationCode String?
-  verifiedAt       DateTime?
-
-    // OWNER — OPTIONAL during onboarding
-  ownerId String?
-  owner   User?   @relation(fields: [ownerId], references: [id])
-
-  schoolAdmins SchoolAdmin[]
-  classes      SchoolClass[]
-  students     Student[]
-  paymentStructures PaymentStructure[]
-  invoices     Invoice[]
-
+  id                String    @id @default(cuid())
+  name              String
+  email             String    @unique
+  phoneNumber       String
+  registrationNumber String?  @unique
+  
+  // Address information
+  streetAddress     String
+  city              String
+  state             String
+  localGovernment   String?
+  postalCode        String?
+  country           String    @default("Nigeria")
+  
+  // School configuration
+  logoUrl           String?
+  letterheadUrl     String?
+  watermarkUrl      String?
+  brandingEnabled   Boolean   @default(false)
+  receiptTemplate   String    @default("standard")
+  receiptColorScheme String   @default("blue")
+  
+  // Academic settings
+  currentSession    String
+  currentTerm       SchoolTerm
+  
+  // Status and verification
+  status            SchoolStatus @default(PENDING_VERIFICATION)
+  verificationCode  String?
+  verifiedAt        DateTime?
+  
+  // Timestamps
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  
+  // Relations
+  setup             SchoolSetup?
+  staffMembers      SchoolStaff[]
+  wallet            Wallet?
+  students          Student[]
+  invoices          Invoice[]
+  paymentStructures PaymentStructure[]
+  classes           SchoolClass[]
+  notifications     Notification[]
+  activityLogs      ActivityLog[]
+
+  @@map("schools")
+  @@index([email])
+  @@index([status])
+  @@index([currentSession, currentTerm])
 }
 
-model SchoolClass {
-  id        String   @id @default(cuid())
-  name      String
-  level     String?
-  schoolId  String
+model SchoolSetup {
+  id           String   @id @default(cuid())
+  schoolId     String   @unique
+
+  currentStep   Int      @default(1)
+  completed     Boolean  @default(false)
+  startedAt     DateTime @default(now())
+  lastSavedAt   DateTime @updatedAt
+  completedAt   DateTime?
+
+  schoolInfo    Json?
+  schoolProfile Json?
+  verification  Json?
+  adminProfile  Json?
+  security      Json?
+
+  school        School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
+  @@map("school_setups")
+  @@index([completed])
+}
+
+// School staff model - links users to a school with ownership/admin privileges
+model SchoolStaff {
+  id       String @id @default(cuid())
+  userId   String
+  schoolId String
+
+  // Staff access information
+  role        SchoolStaffRole
+  isOwner     Boolean    @default(false)
+  status      UserStatus @default(ACTIVE)
+  position    String     @default("Administrator")
+  permissions Json? // JSON array of permissions
+
+  // Timestamps
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  // Relations
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, schoolId])
+  @@index([schoolId])
+  @@index([role])
+  @@index([status])
+  @@map("school_staff")
+}
+
+// School Class model - represents different classes/grades
+model SchoolClass {
+  id       String @id @default(cuid())
+  name     String // e.g., "Primary 1", "JSS 1", "SS 2"
+  level    ClassLevel
+  capacity Int?
+  schoolId String
+  
+  // Academic year information
+  session  String
+  isActive Boolean @default(true)
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relations
   school            School             @relation(fields: [schoolId], references: [id], onDelete: Cascade)
   students          Student[]
   paymentStructures PaymentStructure[]
-  invoices          Invoice[]
 
-  @@unique([schoolId, name])
+  @@unique([schoolId, name, session])
   @@map("school_classes")
 }
 
+// Student model - students registered under schools
 model Student {
-  id             String   @id @default(cuid())
-  studentNumber  String
-  firstName      String
-  lastName       String
-  schoolId       String
-  classId        String
-  status         StudentStatus @default(ACTIVE)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id               String  @id @default(cuid())
+  admissionNumber  String  @unique
+  firstName        String
+  lastName         String
+  middleName       String?
+  dateOfBirth      DateTime
+  gender           Gender
+  
+  // Contact information
+  email            String?
+  phoneNumber      String?
+  
+  // Address information
+  address          String?
+  city             String?
+  state            String?
+  
+  // Academic information
+  schoolId         String
+  classId          String
+  enrollmentDate   DateTime @default(now())
+  
+  // Additional information
+  profilePictureUrl String?
+  medicalInfo      Json? // JSON object for medical information
+  emergencyContact Json? // JSON object for emergency contact details
+  
+  // Status
+  status           StudentStatus @default(ACTIVE)
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relations
+  school     School    @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  class      SchoolClass @relation(fields: [classId], references: [id])
+  parent     Parent?   @relation(fields: [parentId], references: [id])
+  parentId   String?
+  invoices   Invoice[]
+  payments   Payment[]
 
-  school   School     @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  class    SchoolClass @relation(fields: [classId], references: [id], onDelete: Restrict)
-  invoices Invoice[]
-
-  @@unique([schoolId, studentNumber])
+  @@map("students")
   @@index([schoolId])
   @@index([classId])
-  @@map("students")
+  @@index([admissionNumber])
+  @@index([status])
 }
 
-model PaymentStructure {
+// Parent model - automatically created when student is registered
+model Parent {
   id          String   @id @default(cuid())
-  schoolId    String
-  classId     String
+  userId      String   @unique
+  
+  // Parent-specific information
+  relationship ParentRelationship
+  occupation   String?
+  workAddress  String?
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relations
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  wallet      Wallet?
+  students    Student[]
+  payments    Payment[]
+  notifications Notification[]
+
+  @@map("parents")
+}
+
+// Wallet model - each school and parent has a wallet
+model Wallet {
+  id          String      @id @default(cuid())
+  balance     Decimal     @default(0.00) @db.Decimal(15, 2)
+  currency    String      @default("NGN")
+  
+  // Wallet owner information
+  ownerId     String      @unique
+  ownerType   WalletOwner
+  
+  // Status
+  status      WalletStatus @default(ACTIVE)
+  isLocked    Boolean     @default(false)
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relations
+  school          School?           @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  schoolId        String?           @unique
+  parent          Parent?           @relation(fields: [parentId], references: [id], onDelete: Cascade)
+  parentId        String?           @unique
+  transactions    WalletTransaction[]
+  
+  @@map("wallets")
+  @@index([ownerType])
+  @@index([status])
+}
+
+// Wallet Transaction model - tracks all wallet activities
+model WalletTransaction {
+  id            String              @id @default(cuid())
+  walletId      String
+  amount        Decimal             @db.Decimal(15, 2)
+  type          TransactionType
+  status        TransactionStatus   @default(PENDING)
+  description   String
+  reference     String              @unique
+  
+  // Transaction metadata
+  metadata      Json?
+  balanceBefore Decimal             @db.Decimal(15, 2)
+  balanceAfter  Decimal             @db.Decimal(15, 2)
+  
+  // Related entities
+  paymentId     String?
+  invoiceId     String?
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relations
+  wallet  Wallet   @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  payment Payment? @relation(fields: [paymentId], references: [id])
+  invoice Invoice? @relation(fields: [invoiceId], references: [id])
+
+  @@map("wallet_transactions")
+  @@index([walletId])
+  @@index([type])
+  @@index([status])
+  @@index([reference])
+}
+
+// Payment Structure model - defines fee structures for classes
+model PaymentStructure {
+  id          String @id @default(cuid())
   name        String
   description String?
-  amount      Decimal  @db.Decimal(15, 2)
-  frequency   String?
-  category    String?
-  mandatory   Boolean  @default(true)
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  
+  // Structure configuration
+  schoolId    String
+  classId     String?
+  session     String
+  term        SchoolTerm?
+  
+  // Status
+  isActive    Boolean @default(true)
+  isTemplate  Boolean @default(false)
+  
+  // Structure data
+  structure   Json // JSON object containing fee items and amounts
+  totalAmount Decimal @db.Decimal(15, 2)
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relations
+  school   School       @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  class    SchoolClass? @relation(fields: [classId], references: [id])
+  invoices Invoice[]
 
-  school School     @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  class  SchoolClass @relation(fields: [classId], references: [id], onDelete: Cascade)
-
+  @@map("payment_structures")
   @@index([schoolId])
   @@index([classId])
-  @@map("payment_structures")
+  @@index([session, term])
+  @@index([isActive])
 }
 
+// Invoice model - issued by schools to parents
 model Invoice {
-  id             String   @id @default(cuid())
-  invoiceNumber  String   @unique
-  schoolId       String
-  studentId      String
-  classId        String
-  status         InvoiceStatus @default(PENDING)
-  issueDate      DateTime @default(now())
-  dueDate        DateTime
-  description    String?
-  notes          String?
-  paymentTerms   String?
-  subtotal       Decimal  @db.Decimal(15, 2)
-  taxAmount      Decimal  @default(0) @db.Decimal(15, 2)
-  totalAmount    Decimal  @db.Decimal(15, 2)
-  items          Json
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id                    String        @id @default(cuid())
+  invoiceNumber         String        @unique
+  
+  // Invoice details
+  schoolId              String
+  studentId             String
+  paymentStructureId    String?
+  
+  // Financial information
+  subtotal              Decimal       @db.Decimal(15, 2)
+  discount              Decimal       @default(0.00) @db.Decimal(15, 2)
+  totalAmount           Decimal       @db.Decimal(15, 2)
+  paidAmount            Decimal       @default(0.00) @db.Decimal(15, 2)
+  outstandingAmount     Decimal       @db.Decimal(15, 2)
+  
+  // Invoice metadata
+  description           String?
+  items                 Json          // JSON array of invoice line items
+  
+  // Academic information
+  session               String
+  term                  SchoolTerm
+  
+  // Status and dates
+  status                InvoiceStatus @default(PENDING)
+  issueDate             DateTime      @default(now())
+  dueDate               DateTime
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relations
+  school            School             @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  student           Student            @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  paymentStructure  PaymentStructure?  @relation(fields: [paymentStructureId], references: [id])
+  payments          Payment[]
+  walletTransactions WalletTransaction[]
+  notifications     Notification[]
 
-  school   School      @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  student  Student     @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  class    SchoolClass @relation(fields: [classId], references: [id], onDelete: Restrict)
-
+  @@map("invoices")
   @@index([schoolId])
   @@index([studentId])
-  @@index([classId])
   @@index([status])
-  @@map("invoices")
+  @@index([session, term])
+  @@index([dueDate])
 }
 
-model SchoolAdmin {
-  id          String   @id @default(cuid())
-  userId      String
-  schoolId    String
-  position    String   @default("Administrator")
-  permissions Json?
+// Payment model - records of payments made by parents
+model Payment {
+  id                String            @id @default(cuid())
+  reference         String            @unique
+  
+  // Payment details
+  invoiceId         String
+  studentId         String
+  parentId          String
+  amount            Decimal           @db.Decimal(15, 2)
+  
+  // Payment method and gateway
+  method            PaymentMethod
+  gateway           PaymentGateway?
+  gatewayReference  String?
+  
+  // Payment status and verification
+  status            PaymentStatus     @default(PENDING)
+  verifiedAt        DateTime?
+  
+  // Transaction metadata
+  metadata          Json?
+  description       String?
+  notes             String?
+  
+  // Timestamps
+  paidAt    DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relations
+  invoice           Invoice             @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  student           Student             @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  parent            Parent              @relation(fields: [parentId], references: [id], onDelete: Cascade)
+  receipts          Receipt[]
+  walletTransactions WalletTransaction[]
+  notifications     Notification[]
+
+  @@map("payments")
+  @@index([invoiceId])
+  @@index([studentId])
+  @@index([parentId])
+  @@index([status])
+  @@index([reference])
+  @@index([method])
+}
+
+// Receipt model - generated for successful payments
+model Receipt {
+  id                String    @id @default(cuid())
+  receiptNumber     String    @unique
+  
+  // Receipt details
+  paymentId         String
+  amount            Decimal   @db.Decimal(15, 2)
+  
+  // Receipt metadata
+  receiptData       Json      // Comprehensive receipt information
+  qrCodeData        String?   // QR code for verification
+  
+  // Status
+  status            ReceiptStatus @default(ISSUED)
+  
+  // Timestamps
+  issuedAt  DateTime  @default(now())
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  
+  // Relations
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@map("receipts")
+  @@index([paymentId])
+  @@index([receiptNumber])
+  @@index([status])
+}
+
+// Notification model - for system notifications
+model Notification {
+  id         String             @id @default(cuid())
+  title      String
+  message    String
+  type       NotificationType
+  priority   NotificationPriority @default(NORMAL)
+  
+  // Recipient information
+  recipientId   String
+  recipientType RecipientType
+  
+  // Notification metadata
+  data       Json?
+  
+  // Status
+  isRead     Boolean @default(false)
+  readAt     DateTime?
+  
+  // Timestamps
+  scheduledAt DateTime?
+  sentAt      DateTime?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+  
+  // Relations
+  user     User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId   String?
+  parent   Parent?  @relation(fields: [parentId], references: [id], onDelete: Cascade)
+  parentId String?
+  school   School?  @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  schoolId String?
+  invoice  Invoice? @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  invoiceId String?
+  payment  Payment? @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  paymentId String?
 
-  school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@unique([userId, schoolId]) // ✅ THIS is the correct constraint
-  @@map("school_admins")
+  @@map("notifications")
+  @@index([recipientId, recipientType])
+  @@index([type])
+  @@index([isRead])
+  @@index([scheduledAt])
 }
 
+// Activity Log model - for tracking system activities
+model ActivityLog {
+  id          String       @id @default(cuid())
+  action      String
+  description String
+  
+  // Actor information
+  actorId     String
+  actorType   ActorType
+  
+  // Target information
+  targetId    String?
+  targetType  String?
+  
+  // Metadata
+  metadata    Json?
+  ipAddress   String?
+  userAgent   String?
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  
+  // Relations
+  user     User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId   String?
+  school   School? @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  schoolId String?
+
+  @@map("activity_logs")
+  @@index([actorId, actorType])
+  @@index([action])
+  @@index([createdAt])
+}
+
+// Refresh Token model - for JWT token management
 model RefreshToken {
   id        String   @id @default(cuid())
   token     String   @unique
   userId    String
   expiresAt DateTime
   isRevoked Boolean  @default(false)
+  
+  // Timestamps
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([userId])
   @@map("refresh_tokens")
+  @@index([userId])
+  @@index([token])
+  @@index([expiresAt])
 }
 
+// Enums
+
 enum UserRole {
-  SCHOOL_ADMIN
+  OWNER
+  DESIGNATED_ADMIN
   PARENT
   SUPER_ADMIN
+}
+
+enum SchoolStaffRole {
+  OWNER
+  DESIGNATED_ADMIN
 }
 
 enum UserStatus {
@@ -211,7 +599,6 @@ enum UserStatus {
 enum SchoolStatus {
   ACTIVE
   INACTIVE
-  INCOMPLETE
   PENDING_VERIFICATION
   SUSPENDED
   REJECTED
@@ -223,15 +610,140 @@ enum SchoolTerm {
   THIRD
 }
 
+enum ClassLevel {
+  NURSERY
+  PRIMARY
+  JUNIOR_SECONDARY
+  SENIOR_SECONDARY
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
 enum StudentStatus {
   ACTIVE
   INACTIVE
+  GRADUATED
+  TRANSFERRED
+  SUSPENDED
+}
+
+enum ParentRelationship {
+  FATHER
+  MOTHER
+  GUARDIAN
+  UNCLE
+  AUNT
+  GRANDPARENT
+  OTHER
+}
+
+enum WalletOwner {
+  SCHOOL
+  PARENT
+}
+
+enum WalletStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+  CLOSED
+}
+
+enum TransactionType {
+  CREDIT
+  DEBIT
+  REFUND
+  TRANSFER
+  FEE
+  COMMISSION
+}
+
+enum TransactionStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  CANCELLED
+  REVERSED
 }
 
 enum InvoiceStatus {
   DRAFT
   PENDING
+  SENT
+  PARTIALLY_PAID
   PAID
   OVERDUE
   CANCELLED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  BANK_TRANSFER
+  CARD
+  WALLET
+  CASH
+  USSD
+  QR_CODE
+  MOBILE_MONEY
+}
+
+enum PaymentGateway {
+  PAYSTACK
+  FLUTTERWAVE
+  INTERSWITCH
+  REMITA
+  NIBSS
+  INTERNAL_WALLET
+}
+
+enum PaymentStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+  REFUNDED
+  DISPUTED
+}
+
+enum ReceiptStatus {
+  ISSUED
+  VOIDED
+  REFUNDED
+}
+
+enum NotificationType {
+  INVOICE_CREATED
+  INVOICE_REMINDER
+  PAYMENT_RECEIVED
+  PAYMENT_FAILED
+  RECEIPT_ISSUED
+  WALLET_CREDITED
+  WALLET_DEBITED
+  SYSTEM_ALERT
+  ANNOUNCEMENT
+}
+
+enum NotificationPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+enum RecipientType {
+  USER
+  PARENT
+  SCHOOL
+  STUDENT
+}
+
+enum ActorType {
+  USER
+  SYSTEM
+  ADMIN
 }

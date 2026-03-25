@@ -1,0 +1,31 @@
+⚡ prisma.ts loaded
+API listening on 4000
+Database connected
+Database connected
+Incoming: GET /
+Incoming: GET /
+Incoming: GET /payment-structures
+Incoming: POST /auth/refresh
+Incoming: GET /payment-structures
+Incoming: GET /payment-structures
+Incoming: GET /payment-structures
+Incoming: POST /auth/refresh
+Incoming: POST /auth/refresh
+Incoming: GET /payment-structures
+Incoming: GET /payment-structures
+Incoming: GET /payment-structures
+Incoming: GET /payment-structures
+Incoming: POST /auth/login
+prisma:error 
+Invalid `prisma_1.prisma.schoolAdmin.findFirst()` invocation in
+c:\Users\Jonathan\Documents\AST\code\skupadi\skupadi-backend-express\src\services\authService.js:41:57
+
+  38     };
+  39 };
+  40 const getPrimarySchoolLink = async (userId) => {
+→ 41     const adminLink = await prisma_1.prisma.schoolAdmin.findFirst(
+The table `public.school_setups` does not exist in the current database.
+Incoming: GET /payment-structures
+Incoming: GET /payment-structures
+Incoming: POST /auth/login
+Incoming: POST /auth/login

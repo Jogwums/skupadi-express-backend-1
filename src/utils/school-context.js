@@ -5,7 +5,13 @@ const prisma_1 = require("../prisma");
 const getUserSchool = async (userId) => {
     const adminLink = await prisma_1.prisma.schoolAdmin.findFirst({
         where: { userId },
-        include: { school: true },
+        include: {
+            school: {
+                include: {
+                    setup: true,
+                },
+            },
+        },
         orderBy: { createdAt: "asc" },
     });
     if (adminLink?.school) {
@@ -13,6 +19,9 @@ const getUserSchool = async (userId) => {
     }
     const ownedSchool = await prisma_1.prisma.school.findFirst({
         where: { ownerId: userId },
+        include: {
+            setup: true,
+        },
         orderBy: { createdAt: "asc" },
     });
     if (!ownedSchool) {
